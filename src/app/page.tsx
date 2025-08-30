@@ -12,24 +12,46 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { useToast } from "@/hooks/use-toast";
-import { getInspirationalQuote } from "@/app/actions";
+import { getInspirationalQuotes } from "@/app/actions";
 import { type Quote } from "@/lib/quotes";
 import { Skeleton } from "@/components/ui/skeleton";
 
 export default function Home() {
   const [quote, setQuote] = useState<Quote | null>(null);
+  const [cachedQuotes, setCachedQuotes] = useState<Quote[]>([]);
   const [isPending, startTransition] = useTransition();
   const { toast } = useToast();
 
   const fetchQuote = () => {
-    startTransition(async () => {
-      const newQuote = await getInspirationalQuote();
-      setQuote(newQuote);
-    });
+    if (cachedQuotes.length > 0) {
+      const [nextQuote, ...remainingQuotes] = cachedQuotes;
+      setQuote(nextQuote);
+      setCachedQuotes(remainingQuotes);
+      // If we are running low on quotes, fetch more in the background.
+      if (remainingQuotes.length < 2) {
+        startTransition(async () => {
+          const newQuotes = await getInspirationalQuotes();
+          setCachedQuotes((prev) => [...prev, ...newQuotes]);
+        });
+      }
+    } else {
+      startTransition(async () => {
+        const newQuotes = await getInspirationalQuotes();
+        if (newQuotes.length > 0) {
+          const [nextQuote, ...remainingQuotes] = newQuotes;
+          setQuote(nextQuote);
+          setCachedQuotes(remainingQuotes);
+        } else {
+          // Handle case where API returns no quotes
+          setQuote({ quote: "Could not fetch an inspirational quote. Please try again.", author: "System" });
+        }
+      });
+    }
   };
 
   useEffect(() => {
     fetchQuote();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const handleCopy = () => {
@@ -84,10 +106,10 @@ export default function Home() {
           <Button
             size="icon"
             onClick={fetchQuote}
-            disabled={isPending}
+            disabled={isPending && cachedQuotes.length === 0}
             aria-label="Get new quote"
           >
-            {isPending ? (
+            {isPending && cachedQuotes.length === 0 ? (
               <Loader2 className="h-4 w-4 animate-spin" />
             ) : (
               <RefreshCw className="h-4 w-4" />
